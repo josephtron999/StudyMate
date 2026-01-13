@@ -1,7 +1,10 @@
 import { CameraView, useCameraPermissions } from "expo-camera";
+import { File } from "expo-file-system/next";
 import { ImageManipulator } from "expo-image-manipulator";
 import { useRef, useState } from "react";
 import {
+  ActivityIndicator,
+  Alert,
   Button,
   Dimensions,
   LayoutChangeEvent,
@@ -12,15 +15,131 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import Katex from "react-native-katex";
+import Markdown from "react-native-markdown-display";
 import RevenueCatUI from "react-native-purchases-ui";
+
+// TODO: Replace with your actual Supabase URL and anon key
+const SUPABASE_URL = "https://tpqphebvpynplzqbzxqk.supabase.co";
+const SUPABASE_ANON_KEY =
+  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRwcXBoZWJ2cHlucGx6cWJ6eHFrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjcxMzMxMjAsImV4cCI6MjA4MjcwOTEyMH0.KiRlD9_x6bx5gTNy5hDuwTYD6BCg2G_lQgVhJHD1JXs";
 
 const SUBJECTS = ["SCIENCE", "MATH", "GENERAL", "HISTORY", "LANGUAGE"];
 const SCREEN_WIDTH = Dimensions.get("window").width;
+
+// Component to render text with inline LaTeX math expressions
+function MathText({ content }: { content: string }) {
+  // Split content by math delimiters: $$...$$ for block, $...$ for inline
+  const parts: {
+    type: "text" | "inline-math" | "block-math";
+    content: string;
+  }[] = [];
+
+  // Combined regex to match both block ($$...$$) and inline ($...$) math
+  const combinedRegex = /(\$\$[\s\S]*?\$\$|\$[^\$\n]+?\$)/g;
+
+  let lastIndex = 0;
+  let match;
+
+  while ((match = combinedRegex.exec(content)) !== null) {
+    // Add text before this match
+    if (match.index > lastIndex) {
+      parts.push({
+        type: "text",
+        content: content.slice(lastIndex, match.index),
+      });
+    }
+
+    // Determine if it's block or inline math
+    const mathContent = match[0];
+    if (mathContent.startsWith("$$")) {
+      parts.push({
+        type: "block-math",
+        content: mathContent.slice(2, -2).trim(),
+      });
+    } else {
+      parts.push({
+        type: "inline-math",
+        content: mathContent.slice(1, -1).trim(),
+      });
+    }
+
+    lastIndex = match.index + match[0].length;
+  }
+
+  // Add remaining text
+  if (lastIndex < content.length) {
+    parts.push({
+      type: "text",
+      content: content.slice(lastIndex),
+    });
+  }
+
+  // If no math found, just render markdown
+  if (parts.length === 0 || (parts.length === 1 && parts[0].type === "text")) {
+    return <Markdown style={markdownStyles}>{content}</Markdown>;
+  }
+
+  return (
+    <View>
+      {parts.map((part, index) => {
+        if (part.type === "text") {
+          return (
+            <Markdown key={index} style={markdownStyles}>
+              {part.content}
+            </Markdown>
+          );
+        } else if (part.type === "inline-math") {
+          return (
+            <View key={index} style={mathTextStyles.inlineMathContainer}>
+              <Katex
+                expression={part.content}
+                displayMode={false}
+                throwOnError={false}
+                colorIsTextColor
+                style={mathTextStyles.katex}
+              />
+            </View>
+          );
+        } else {
+          // Block math - render on its own line
+          return (
+            <View key={index} style={mathTextStyles.blockMathContainer}>
+              <Katex
+                expression={part.content}
+                displayMode={true}
+                throwOnError={false}
+                colorIsTextColor
+                style={mathTextStyles.katex}
+              />
+            </View>
+          );
+        }
+      })}
+    </View>
+  );
+}
+
+const mathTextStyles = StyleSheet.create({
+  inlineMathContainer: {
+    marginVertical: 4,
+  },
+  blockMathContainer: {
+    width: "100%",
+    alignItems: "center",
+    marginVertical: 12,
+  },
+  katex: {
+    backgroundColor: "transparent",
+  },
+});
 
 export function CameraCapture() {
   const [permission, requestPermission] = useCameraPermissions();
   const [subject, setSubject] = useState("SCIENCE");
   const [uri, setUri] = useState<string | null>(null);
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [answer, setAnswer] = useState<string | null>(null);
   const cameraRef = useRef<CameraView>(null);
   const scrollViewRef = useRef<ScrollView>(null);
   const itemPositions = useRef<{ [key: string]: { x: number; width: number } }>(
@@ -64,6 +183,45 @@ export function CameraCapture() {
     contentWidth.current = width;
   };
 
+  const analyzePhoto = async (imageUri: string) => {
+    try {
+      setIsAnalyzing(true);
+      setAnswer(null);
+
+      // Convert image to base64 using new File API
+      const file = new File(imageUri);
+      const base64 = await file.base64();
+
+      const response = await fetch(
+        `${SUPABASE_URL}/functions/v1/analyze-photo`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+          },
+          body: JSON.stringify({
+            imageBase64: base64,
+            subject: subject,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to analyze image");
+      }
+
+      setAnswer(data.answer);
+    } catch (error) {
+      console.error("Analysis error:", error);
+      Alert.alert("Error", "Failed to analyze the image. Please try again.");
+    } finally {
+      setIsAnalyzing(false);
+    }
+  };
+
   if (!permission) {
     return <View />;
   }
@@ -88,21 +246,97 @@ export function CameraCapture() {
       const screenHeight = Dimensions.get("window").height;
       const screenWidth = Dimensions.get("window").width;
 
-      // Calculate scale ratio between photo and screen
-      const scaleX = photoWidth / screenWidth;
-      const scaleY = photoHeight / screenHeight;
+      // The camera preview fills the screen (flex: 1), so we need to account for
+      // how the photo maps to the screen. The photo aspect ratio may differ from screen.
+      const screenAspect = screenWidth / screenHeight;
+      const photoAspect = photoWidth / photoHeight;
 
-      const cropX = viewfinderLayout.current.x * scaleX;
-      const cropY = viewfinderLayout.current.y * scaleY;
-      const cropWidth = viewfinderLayout.current.width * scaleX;
-      const cropHeight = viewfinderLayout.current.height * scaleY;
+      let scaleX: number;
+      let scaleY: number;
+      let offsetX = 0;
+      let offsetY = 0;
 
-      const croppedPhoto = await ImageManipulator.manipulateAsync(photo.uri, [
-        { crop: { x: cropX, y: cropY, width: cropWidth, height: cropHeight } },
-      ]);
-      setUri(croppedPhoto.uri);
+      if (photoAspect > screenAspect) {
+        // Photo is wider - it will be cropped on the sides in the preview
+        // The preview shows the full height, width is cropped
+        scaleY = photoHeight / screenHeight;
+        scaleX = scaleY; // Maintain aspect ratio
+        offsetX = (photoWidth - screenWidth * scaleX) / 2;
+      } else {
+        // Photo is taller - it will be cropped on top/bottom in the preview
+        // The preview shows the full width, height is cropped
+        scaleX = photoWidth / screenWidth;
+        scaleY = scaleX; // Maintain aspect ratio
+        offsetY = (photoHeight - screenHeight * scaleY) / 2;
+      }
+
+      const cropX = Math.max(0, viewfinderLayout.current.x * scaleX + offsetX);
+      const cropY = Math.max(0, viewfinderLayout.current.y * scaleY + offsetY);
+      const cropWidth = Math.min(
+        viewfinderLayout.current.width * scaleX,
+        photoWidth - cropX
+      );
+      const cropHeight = Math.min(
+        viewfinderLayout.current.height * scaleY,
+        photoHeight - cropY
+      );
+
+      console.log("Photo dimensions:", photoWidth, photoHeight);
+      console.log("Screen dimensions:", screenWidth, screenHeight);
+      console.log("Viewfinder:", viewfinderLayout.current);
+      console.log("Crop region:", { cropX, cropY, cropWidth, cropHeight });
+
+      const imageRef = await ImageManipulator.manipulate(photo.uri)
+        .crop({
+          originX: Math.round(cropX),
+          originY: Math.round(cropY),
+          width: Math.round(cropWidth),
+          height: Math.round(cropHeight),
+        })
+        .renderAsync();
+      const savedImage = await imageRef.saveAsync();
+      setUri(savedImage.uri);
+
+      // Analyze the photo with Gemini
+      await analyzePhoto(savedImage.uri);
     }
   };
+
+  // Reset to camera view
+  const handleRetake = () => {
+    setUri(null);
+    setAnswer(null);
+  };
+
+  // Show results view if we have an answer or are analyzing
+  if (uri && (isAnalyzing || answer)) {
+    return (
+      <View style={styles.container}>
+        <StatusBar barStyle="light-content" />
+        <ScrollView
+          style={styles.resultsContainer}
+          contentContainerStyle={styles.resultsContent}
+        >
+          {isAnalyzing ? (
+            <View style={styles.loadingContainer}>
+              <ActivityIndicator size="large" color="#10b981" />
+              <Text style={styles.loadingText}>Analyzing your question...</Text>
+            </View>
+          ) : (
+            <>
+              <Text style={styles.subjectLabel}>{subject}</Text>
+              <MathText content={answer || ""} />
+            </>
+          )}
+        </ScrollView>
+        <View style={styles.retakeButtonContainer}>
+          <TouchableOpacity style={styles.retakeButton} onPress={handleRetake}>
+            <Text style={styles.retakeButtonText}>Take Another Photo</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container}>
@@ -136,9 +370,11 @@ export function CameraCapture() {
               { height: 200 },
             ]}
             onLayout={(e) => {
-              const { x, y, width, height } = e.nativeEvent.layout;
-              viewfinderLayout.current = { x, y, width, height };
-              console.log(x, y, width, height);
+              // Use measureInWindow to get absolute screen coordinates
+              e.target.measureInWindow((x, y, width, height) => {
+                viewfinderLayout.current = { x, y, width, height };
+                console.log("Viewfinder position:", x, y, width, height);
+              });
             }}
           />
 
@@ -239,6 +475,91 @@ export function CameraCapture() {
   );
 }
 
+const markdownStyles = {
+  body: {
+    color: "white",
+    fontSize: 16,
+    lineHeight: 26,
+  },
+  heading1: {
+    color: "white",
+    fontSize: 24,
+    fontWeight: "bold" as const,
+    marginBottom: 12,
+    marginTop: 16,
+  },
+  heading2: {
+    color: "white",
+    fontSize: 20,
+    fontWeight: "bold" as const,
+    marginBottom: 10,
+    marginTop: 14,
+  },
+  heading3: {
+    color: "white",
+    fontSize: 18,
+    fontWeight: "bold" as const,
+    marginBottom: 8,
+    marginTop: 12,
+  },
+  strong: {
+    fontWeight: "bold" as const,
+    color: "white",
+  },
+  em: {
+    fontStyle: "italic" as const,
+    color: "white",
+  },
+  bullet_list: {
+    marginVertical: 8,
+  },
+  ordered_list: {
+    marginVertical: 8,
+  },
+  list_item: {
+    marginVertical: 4,
+  },
+  code_inline: {
+    backgroundColor: "rgba(255, 255, 255, 0.1)",
+    color: "#10b981",
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+    fontFamily: "monospace",
+  },
+  code_block: {
+    backgroundColor: "rgba(255, 255, 255, 0.1)",
+    color: "#10b981",
+    padding: 12,
+    borderRadius: 8,
+    fontFamily: "monospace",
+    marginVertical: 8,
+  },
+  fence: {
+    backgroundColor: "rgba(255, 255, 255, 0.1)",
+    color: "#10b981",
+    padding: 12,
+    borderRadius: 8,
+    fontFamily: "monospace",
+    marginVertical: 8,
+  },
+  blockquote: {
+    backgroundColor: "rgba(255, 255, 255, 0.05)",
+    borderLeftColor: "#10b981",
+    borderLeftWidth: 4,
+    paddingLeft: 12,
+    paddingVertical: 8,
+    marginVertical: 8,
+  },
+  link: {
+    color: "#10b981",
+    textDecorationLine: "underline" as const,
+  },
+  paragraph: {
+    marginVertical: 8,
+  },
+};
+
 const styles = StyleSheet.create({
   container: {
     flex: 1,
@@ -333,5 +654,57 @@ const styles = StyleSheet.create({
     width: 64,
     borderRadius: 9999,
     backgroundColor: "white",
+  },
+  resultsContainer: {
+    flex: 1,
+    backgroundColor: "#111",
+  },
+  resultsContent: {
+    padding: 20,
+    paddingTop: 60,
+    paddingBottom: 100,
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    paddingTop: 200,
+  },
+  loadingText: {
+    color: "white",
+    fontSize: 18,
+    marginTop: 16,
+  },
+  subjectLabel: {
+    color: "#10b981",
+    fontSize: 14,
+    fontWeight: "bold",
+    marginBottom: 12,
+    letterSpacing: 1,
+  },
+  answerText: {
+    color: "white",
+    fontSize: 16,
+    lineHeight: 26,
+  },
+  retakeButtonContainer: {
+    position: "absolute",
+    bottom: 0,
+    left: 0,
+    right: 0,
+    padding: 20,
+    paddingBottom: 40,
+    backgroundColor: "#111",
+  },
+  retakeButton: {
+    backgroundColor: "#10b981",
+    paddingVertical: 16,
+    borderRadius: 12,
+    alignItems: "center",
+  },
+  retakeButtonText: {
+    color: "white",
+    fontSize: 16,
+    fontWeight: "bold",
   },
 });
