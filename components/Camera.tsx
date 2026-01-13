@@ -92,10 +92,10 @@ export function CameraCapture() {
       const scaleX = photoWidth / screenWidth;
       const scaleY = photoHeight / screenHeight;
 
-      const cropX = VIEWFINDER_LAYOUT.x * scaleX;
-      const cropY = VIEWFINDER_LAYOUT.y * scaleY;
-      const cropWidth = VIEWFINDER_LAYOUT.width * scaleX;
-      const cropHeight = VIEWFINDER_LAYOUT.height * scaleY;
+      const cropX = viewfinderLayout.current.x * scaleX;
+      const cropY = viewfinderLayout.current.y * scaleY;
+      const cropWidth = viewfinderLayout.current.width * scaleX;
+      const cropHeight = viewfinderLayout.current.height * scaleY;
 
       const croppedPhoto = await ImageManipulator.manipulateAsync(photo.uri, [
         { crop: { x: cropX, y: cropY, width: cropWidth, height: cropHeight } },
@@ -137,6 +137,7 @@ export function CameraCapture() {
             ]}
             onLayout={(e) => {
               const { x, y, width, height } = e.nativeEvent.layout;
+              viewfinderLayout.current = { x, y, width, height };
               console.log(x, y, width, height);
             }}
           />
@@ -251,54 +252,86 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   overlay: {
-    // class: 'absolute inset-0'
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
   },
   topOverlay: {
-    // class: 'h-80 w-full bg-black/60'
+    height: 320,
+    width: "100%",
+    backgroundColor: "rgba(0, 0, 0, 0.6)",
   },
   row: {
-    // class: 'flex-row'
+    flexDirection: "row",
   },
   sideOverlay: {
-    // class: 'w-[5%] border-white bg-black/60'
+    width: "5%",
+    borderColor: "white",
+    backgroundColor: "rgba(0, 0, 0, 0.6)",
   },
   cutout: {
-    // class: 'w-[90%] rounded-sm border-2 border-white'
+    width: "90%",
+    borderRadius: 2,
+    borderWidth: 2,
+    borderColor: "white",
   },
   bottomOverlay: {
-    // class: 'flex-1 bg-black/60'
+    flex: 1,
+    backgroundColor: "rgba(0, 0, 0, 0.6)",
   },
   bottomControls: {
-    // class: 'absolute bottom-0 left-0 right-0 items-center pb-12'
+    position: "absolute",
+    bottom: 0,
+    left: 0,
+    right: 0,
+    alignItems: "center",
+    paddingBottom: 48,
   },
   subjectWrapper: {
-    // class: 'mb-6 w-full'
+    marginBottom: 24,
+    width: "100%",
   },
   subjectRow: {
-    // class: 'flex-row items-center gap-3'
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
   },
   subjectButton: {
-    // class: 'rounded-full px-4 py-2'
+    borderRadius: 9999,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
   },
   subjectButtonSelected: {
-    // class: 'bg-emerald-500'
+    backgroundColor: "#10b981",
   },
   subjectButtonUnselected: {
-    // class: 'bg-transparent'
+    backgroundColor: "transparent",
   },
   subjectText: {
-    // class: 'text-lg font-bold'
+    fontSize: 18,
+    fontWeight: "bold",
   },
   subjectTextSelected: {
-    // class: 'text-white'
+    color: "white",
   },
   subjectTextUnselected: {
-    // class: 'text-white/60'
+    color: "rgba(255, 255, 255, 0.6)",
   },
   captureButton: {
-    // class: 'h-20 w-20 items-center justify-center rounded-full border-4 border-white'
+    height: 80,
+    width: 80,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 9999,
+    borderWidth: 4,
+    borderColor: "white",
   },
   captureInner: {
-    // class: 'h-16 w-16 rounded-full bg-white'
+    height: 64,
+    width: 64,
+    borderRadius: 9999,
+    backgroundColor: "white",
   },
 });

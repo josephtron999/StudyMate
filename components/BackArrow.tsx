@@ -52,15 +52,22 @@ export const BackArrow = ({
 
 const styles = StyleSheet.create({
   button: {
-    // class: 'h-10 w-10 items-center justify-center rounded-full'
+    height: 40,
+    width: 40,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 9999,
   },
   buttonDark: {
-    // class: 'bg-white/20 active:bg-white/30'
+    backgroundColor: "rgba(255, 255, 255, 0.2)",
   },
   buttonLight: {
-    // class: 'bg-slate-100 active:bg-slate-200'
+    backgroundColor: "#f1f5f9",
   },
   arrow: {
-    // class: 'h-3 w-3 border-b-2 border-l-2'
+    height: 12,
+    width: 12,
+    borderBottomWidth: 2,
+    borderLeftWidth: 2,
   },
 });
